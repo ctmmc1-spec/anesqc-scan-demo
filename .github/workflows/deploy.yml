@@ -7,6 +7,7 @@ on:
       - app.zip
       - v10_patch.b64
       - upgrades/v11.patch.gz.b64
+      - upgrades/v12.patch.gz.b64
       - upgrades/v09.patch.gz.b64
       - .github/workflows/deploy.yml
   workflow_dispatch:
@@ -103,6 +104,24 @@ jobs:
           assert 'ocr-fields.js' in Path('src/scripts/build_site.py').read_text()
           assert 'V1.1' in Path('src/index.html').read_text()
           print('已安装字段级 OCR、置信度和原图问题定位升级')
+          PY
+
+      - name: Apply AnesQC V1.2 OCR alignment and evidence integration
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import base64, gzip, subprocess
+          archive = Path('upgrades/v12.patch.gz.b64')
+          if not archive.is_file():
+              raise SystemExit('缺少 V1.2 OCR 更新补丁')
+          patch = gzip.decompress(base64.b64decode(archive.read_text().strip(), validate=True))
+          args = ['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-d', 'src']
+          subprocess.run(args + ['--dry-run'], input=patch, check=True)
+          subprocess.run(args, input=patch, check=True)
+          assert Path('src/structured-ocr.js').is_file(), '结构化OCR引擎缺失'
+          assert 'structured-ocr.js' in Path('src/scripts/build_site.py').read_text(), '构建脚本未加入结构化字段'
+          assert 'V1.2' in Path('src/index.html').read_text(), '版本号尚未切换'
+          print('V1.2 补丁已安装：时间框校准、多图时间合并、离室字段OCR')
           PY
 
       - name: Run offline rule and geometry tests
