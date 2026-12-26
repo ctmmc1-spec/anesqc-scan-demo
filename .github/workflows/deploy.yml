@@ -8,6 +8,7 @@ on:
       - v10_patch.b64
       - upgrades/v11.patch.gz.b64
       - upgrades/v12.patch.gz.b64
+      - upgrades/v13.patch.gz.b64
       - upgrades/v09.patch.gz.b64
       - .github/workflows/deploy.yml
   workflow_dispatch:
@@ -122,6 +123,23 @@ jobs:
           assert 'structured-ocr.js' in Path('src/scripts/build_site.py').read_text(), '构建脚本未加入结构化字段'
           assert 'V1.2' in Path('src/index.html').read_text(), '版本号尚未切换'
           print('V1.2 补丁已安装：时间框校准、多图时间合并、离室字段OCR')
+          PY
+
+      - name: Apply AnesQC V1.3 upper/lower layout recognition fix
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import base64, gzip, subprocess
+          archive=Path('upgrades/v13.patch.gz.b64')
+          assert archive.is_file(), '缺少 V1.3 增量补丁'
+          patch=gzip.decompress(base64.b64decode(archive.read_text().strip(),validate=True))
+          args=['patch','--batch','--forward','--fuzz=0','-p1','-d','src']
+          subprocess.run(args+['--dry-run'],input=patch,check=True)
+          subprocess.run(args,input=patch,check=True)
+          assert Path('src/image-layout.js').is_file(), '上下段自动识别模块未安装'
+          assert 'image-layout.js' in Path('src/scripts/build_site.py').read_text(), '构建脚本没有包含识别模块'
+          assert 'V1.3' in Path('src/index.html').read_text(), '版本号更新失败'
+          print('V1.3 图像内容自动分区与错配保护完成')
           PY
 
       - name: Run offline rule and geometry tests
