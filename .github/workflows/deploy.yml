@@ -6,6 +6,7 @@ on:
     paths:
       - app.zip
       - v10_patch.b64
+      - upgrades/v11.patch.gz.b64
       - upgrades/v09.patch.gz.b64
       - .github/workflows/deploy.yml
   workflow_dispatch:
@@ -85,6 +86,23 @@ jobs:
           assert Path('src/logic-rules.js').is_file()
           assert 'photoInput' in Path('src/index.html').read_text()
           print('已应用 V1.0 多照片和跨字段审核更新')
+          PY
+
+      - name: Apply AnesQC V1.1 field-level OCR and image location
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import base64,gzip,subprocess
+          archive=Path('upgrades/v11.patch.gz.b64')
+          if not archive.is_file():raise SystemExit('缺少 V1.1 增量补丁')
+          diff=gzip.decompress(base64.b64decode(archive.read_text().strip(),validate=True))
+          args=['patch','--batch','--forward','--fuzz=0','-p1','-d','src']
+          subprocess.run(args+['--dry-run'],input=diff,check=True)
+          subprocess.run(args,input=diff,check=True)
+          assert (Path('src/ocr-fields.js')).is_file()
+          assert 'ocr-fields.js' in Path('src/scripts/build_site.py').read_text()
+          assert 'V1.1' in Path('src/index.html').read_text()
+          print('已安装字段级 OCR、置信度和原图问题定位升级')
           PY
 
       - name: Run offline rule and geometry tests
