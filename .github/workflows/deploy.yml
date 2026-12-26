@@ -1,0 +1,98 @@
+name: Publish AnesQC Scan PWA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - app.zip
+      - .github/workflows/deploy.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: anesqc-github-pages
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Unpack app.zip safely
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          archive = Path('app.zip')
+          if not archive.is_file():
+              raise SystemExit('找不到 app.zip；请先将手机上传包放入仓库根目录。')
+          with ZipFile(archive) as z:
+              for item in z.infolist():
+                  name = Path(item.filename)
+                  if name.is_absolute() or '..' in name.parts:
+                      raise SystemExit('不安全的压缩包路径：' + item.filename)
+              z.extractall('src')
+          assert Path('src/index.html').is_file(), '解压后找不到首页'
+          assert Path('src/verify.html').is_file(), '解压后找不到OCR诊断页'
+          PY
+
+      - name: Run offline rule and geometry tests
+        working-directory: src
+        run: node --test tests/*.test.mjs
+
+      - name: Download OCR runtime and build static site
+        working-directory: src
+        run: |
+          python scripts/fetch_vendor.py
+          python scripts/build_site.py --verify
+
+      - name: Validate built OCR artifacts
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import gzip
+          root = Path('src/_site')
+          must = [
+              'index.html', 'verify.html', 'manifest.webmanifest', 'sw.js',
+              'vendor/tesseract.min.js', 'vendor/worker.min.js',
+              'lang/chi_sim.traineddata.gz', 'lang/eng.traineddata.gz',
+          ]
+          for prefix in ('tesseract-core', 'tesseract-core-simd',
+                         'tesseract-core-lstm', 'tesseract-core-simd-lstm'):
+              must += [f'vendor/core/{prefix}.wasm', f'vendor/core/{prefix}.wasm.js']
+          for rel in must:
+              f = root / rel
+              assert f.is_file() and f.stat().st_size > 1000, f'文件缺失或异常：{rel}'
+              if rel.endswith('.wasm'):
+                  assert f.open('rb').read(4) == b'\x00asm', f'无效WASM：{rel}'
+              if rel.endswith('.traineddata.gz'):
+                  with gzip.open(f, 'rb') as g:
+                      assert g.read(32), f'无效语言包：{rel}'
+          print(f'构建自检通过：{len(must)}个关键文件均存在且通过基本格式检查')
+          PY
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload built website
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: src/_site
+
+      - name: Deploy website
+        id: deployment
+        uses: actions/deploy-pages@v4
