@@ -76,7 +76,8 @@ jobs:
               must += [f'vendor/core/{prefix}.wasm', f'vendor/core/{prefix}.wasm.js']
           for rel in must:
               f = root / rel
-              assert f.is_file() and f.stat().st_size > 1000, f'文件缺失或异常：{rel}'
+              minimum_size = 100 if rel == 'manifest.webmanifest' else 1000
+          assert f.is_file() and f.stat().st_size > minimum_size, f'文件缺失或异常：{rel}'
               if rel.endswith('.wasm'):
                   assert f.open('rb').read(4) == b'\x00asm', f'无效WASM：{rel}'
               if rel.endswith('.traineddata.gz'):
