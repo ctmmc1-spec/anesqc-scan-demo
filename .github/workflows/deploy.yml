@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - app.zip
+      - upgrades/v09.patch.gz.b64
       - .github/workflows/deploy.yml
   workflow_dispatch:
 
@@ -48,6 +49,23 @@ jobs:
               z.extractall('src')
           assert Path('src/index.html').is_file(), '解压后找不到首页'
           assert Path('src/verify.html').is_file(), '解压后找不到OCR诊断页'
+          PY
+
+
+      - name: Apply national-standard V0.9 upgrade
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import base64, gzip, subprocess
+          marker = Path('src/national-standard.js')
+          if not marker.exists():
+              archive = Path('upgrades/v09.patch.gz.b64')
+              assert archive.is_file(), '缺少 V0.9 升级补丁'
+              patch = gzip.decompress(base64.b64decode(archive.read_text().strip(), validate=True))
+              command = ['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-d', 'src']
+              subprocess.run(command[:4] + ['--dry-run'] + command[4:], input=patch, check=True)
+              subprocess.run(command, input=patch, check=True)
+          assert marker.is_file(), '国家书写规范规则库未安装'
           PY
 
       - name: Run offline rule and geometry tests
