@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - app.zip
+      - v10_patch.b64
       - upgrades/v09.patch.gz.b64
       - .github/workflows/deploy.yml
   workflow_dispatch:
@@ -66,6 +67,24 @@ jobs:
               subprocess.run(command[:4] + ['--dry-run'] + command[4:], input=patch, check=True)
               subprocess.run(command, input=patch, check=True)
           assert marker.is_file(), '国家书写规范规则库未安装'
+          PY
+
+      - name: Apply AnesQC V1.0 multi-photo and logic updates
+        run: |
+          python - <<'PY'
+          from pathlib import Path, PurePosixPath
+          import base64, io, tarfile
+          data = base64.b64decode(Path('v10_patch.b64').read_text())
+          with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as patch:
+              members = patch.getmembers()
+              for entry in members:
+                  path = PurePosixPath(entry.name)
+                  if path.is_absolute() or '..' in path.parts or not entry.isfile() or entry.size > 1000000:
+                      raise SystemExit('拒绝不安全的更新文件：' + entry.name)
+              patch.extractall('src', filter='data')
+          assert Path('src/logic-rules.js').is_file()
+          assert 'photoInput' in Path('src/index.html').read_text()
+          print('已应用 V1.0 多照片和跨字段审核更新')
           PY
 
       - name: Run offline rule and geometry tests
